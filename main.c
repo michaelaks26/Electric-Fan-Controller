@@ -264,3 +264,291 @@ void displayStatus(const ElectricFan *fan,  const char mode_names[][20],
     printf("Session      : %d seconds\n", fan->session_seconds);
     printf("Safety       : %s\n", safety_names[fan->safety]);
 }
+
+// Function to update power consumption
+void updatePowerConsumption(ElectricFan *fan) {
+
+    if (fan == NULL) {
+        return;
+    }
+
+    if (fan->mode == MODE_OFF ||
+        fan->mode == MODE_SAFETY_STOP) {
+
+        fan->power_watts = 0.0f;
+    }
+    else {
+
+        switch (fan->speed) {
+
+            case 1:
+                fan->power_watts = 35.0f;
+                break;
+
+            case 2:
+                fan->power_watts = 50.0f;
+                break;
+
+            case 3:
+                fan->power_watts = 65.0f;
+                break;
+
+            default:
+                fan->power_watts = 0.0f;
+                break;
+        }
+    }
+}
+
+
+// 1. Power ON and Power OFF
+void setPower(ElectricFan *fan, int turn_on,
+              UsageRecord history[], int *history_count,
+              const char mode_names[][20]) {
+
+    if (fan == NULL) {
+        return;
+    }
+
+    // Validate input
+    if (turn_on != 0 && turn_on != 1) {
+        printf("Invalid power input!\n");
+        return;
+    }
+
+    // POWER ON
+    if (turn_on == 1) {
+
+        // Check safety condition
+        if (fan->safety != SAFETY_OK ||
+            fan->mode == MODE_SAFETY_STOP) {
+
+            printf("Cannot turn on fan! Safety condition is not normal.\n");
+            return;
+        }
+
+        // Check if fan is already ON
+        if (fan->mode == MODE_SPINNING ||
+            fan->mode == MODE_OSCILLATING) {
+
+            printf("Fan is already ON!\n");
+            return;
+        }
+
+        // Initialize fan operation
+        fan->mode = MODE_SPINNING;
+        fan->speed = 1;
+        fan->is_oscillating = 0;
+        fan->natural_mode = 0;
+
+        fan->session_seconds = 0;
+        fan->high_speed_seconds = 0;
+
+        updatePowerConsumption(fan);
+
+        printf("\nFan is ON!\n");
+        printf("Starting speed: 1\n");
+        printf("Power consumption: %.1f W\n",
+               fan->power_watts);
+    }
+
+    // POWER OFF
+    else {
+
+        // Check if fan is already OFF
+        if (fan->mode == MODE_OFF) {
+            printf("Fan is already OFF!\n");
+            return;
+        }
+
+        if (fan->mode == MODE_SAFETY_STOP) {
+            printf("Fan is stopped due to safety condition.\n");
+            return;
+        }
+
+        // Save usage session to history
+        if (fan->session_seconds > 0 &&
+            history != NULL &&
+            history_count != NULL &&
+            *history_count >= 0 &&
+            *history_count < MAX_HISTORY) {
+
+            int index = *history_count;
+            int mode_index = (int)fan->mode;
+
+            strncpy(history[index].mode_name,
+                    mode_names[mode_index],
+                    sizeof(history[index].mode_name) - 1);
+
+            history[index].mode_name[
+                sizeof(history[index].mode_name) - 1] = '\0';
+
+            history[index].speed = fan->speed;
+            history[index].natural_mode = fan->natural_mode;
+            history[index].duration = fan->session_seconds;
+
+            (*history_count)++;
+
+            printf("Usage session saved successfully!\n");
+        }
+        else if (fan->session_seconds > 0) {
+            printf("Warning: Usage history is full or unavailable.\n");
+        }
+
+        // Turn off fan
+        fan->mode = MODE_OFF;
+        fan->speed = 0;
+        fan->is_oscillating = 0;
+        fan->natural_mode = 0;
+
+        fan->remaining_time = 0;
+        fan->session_seconds = 0;
+        fan->high_speed_seconds = 0;
+
+        updatePowerConsumption(fan);
+
+        printf("\nFan is OFF!\n");
+        printf("Power consumption: %.1f W\n",
+               fan->power_watts);
+    }
+}
+
+
+// 2. Set Fan Speed
+void setSpeed(ElectricFan *fan, int speed) {
+
+    if (fan == NULL) {
+        return;
+    }
+
+    // Check whether fan is operating
+    if (fan->mode != MODE_SPINNING &&
+        fan->mode != MODE_OSCILLATING) {
+
+        printf("Cannot change speed! Fan is OFF.\n");
+        return;
+    }
+
+    // Check safety condition
+    if (fan->safety != SAFETY_OK) {
+        printf("Cannot change speed! Safety condition is not normal.\n");
+        return;
+    }
+
+    // Validate speed input
+    if (speed < 1 || speed > 3) {
+        printf("Invalid speed! Please select speed 1-3.\n");
+        return;
+    }
+
+    // Reset overheating counter if speed changes
+    if (fan->speed != speed) {
+        fan->high_speed_seconds = 0;
+    }
+
+    // Update fan speed
+    fan->speed = speed;
+
+    updatePowerConsumption(fan);
+
+    printf("\nFan speed successfully changed to level %d.\n",
+           fan->speed);
+
+    printf("Power consumption: %.1f W\n",
+           fan->power_watts);
+}
+
+
+// 3. Set Oscillation Mode
+void setOscillation(ElectricFan *fan, int enable) {
+
+    if (fan == NULL) {
+        return;
+    }
+
+    // Validate input
+    if (enable != 0 && enable != 1) {
+        printf("Invalid input! Enter 0 or 1.\n");
+        return;
+    }
+
+    // Check whether fan is operating
+    if (fan->mode != MODE_SPINNING &&
+        fan->mode != MODE_OSCILLATING) {
+
+        printf("Cannot change oscillation! Fan is OFF.\n");
+        return;
+    }
+
+    // Check safety condition
+    if (fan->safety != SAFETY_OK) {
+        printf("Cannot change oscillation! Safety condition is not normal.\n");
+        return;
+    }
+
+    // Update oscillation status
+    fan->is_oscillating = enable;
+
+    if (enable == 1) {
+
+        fan->mode = MODE_OSCILLATING;
+
+        printf("\nOscillation is ON!\n");
+        printf("Fan is spinning while oscillating.\n");
+    }
+    else {
+
+        fan->mode = MODE_SPINNING;
+
+        printf("\nOscillation is OFF!\n");
+        printf("Fan is spinning at the selected speed.\n");
+    }
+
+    updatePowerConsumption(fan);
+}
+
+
+// 4. Set Natural Breeze Mode
+void setNaturalMode(ElectricFan *fan, int enable) {
+
+    if (fan == NULL) {
+        return;
+    }
+
+    // Validate input
+    if (enable != 0 && enable != 1) {
+        printf("Invalid input! Enter 0 or 1.\n");
+        return;
+    }
+
+    // Check whether fan is operating
+    if (fan->mode != MODE_SPINNING &&
+        fan->mode != MODE_OSCILLATING) {
+
+        printf("Cannot change Natural Mode! Fan is OFF.\n");
+        return;
+    }
+
+    // Check safety condition
+    if (fan->safety != SAFETY_OK) {
+        printf("Cannot change Natural Mode! Safety condition is not normal.\n");
+        return;
+    }
+
+    // Update Natural Mode status
+    fan->natural_mode = enable;
+
+    if (enable == 1) {
+
+        printf("\nNatural Mode is ON!\n");
+        printf("Fan speed will change periodically.\n");
+    }
+    else {
+
+        printf("\nNatural Mode is OFF!\n");
+        printf("Fan returns to constant speed level %d.\n",
+               fan->speed);
+    }
+
+    updatePowerConsumption(fan);
+}
