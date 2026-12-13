@@ -101,13 +101,16 @@ void displayUsageHistory(const UsageRecord history[], int history_count);
 void displayStatistics(const UsageRecord history[], int history_count, float power_watts);
 
 
-int main(void){
+int main(){
 	ElectricFan fan;
 	int choice;
 	char input[50];
 	int value;
 	
 	initFan(&fan, "Electric fan");
+	setPower(&fan, 1, history, &history_count, MODE_NAMES);
+	fan.session_seconds = 5;
+	setPower(&fan, 0, history, &history_count, MODE_NAMES);
 	
 	while (1){
 	
@@ -140,6 +143,8 @@ int main(void){
 
         switch (choice) {
             case 1:
+            	// buat nanti tunggu dibuat dulu fungsinya
+            	
             	//setPower(&fan, 1, history, &history_count, MODE_NAMES);
                 printf("Power ON selected\n");
                 break;
@@ -210,12 +215,12 @@ int main(void){
                 break;
 
             case 10:
-            	//displayUsageHistory(history, history_count);
+            	displayUsageHistory(history, history_count);
                 printf("View Usage History selected\n");
                 break;
 
             case 11:
-            	//displayStatistics(history, history_count, fan.power_watts);
+            	displayStatistics(history, history_count, 50.0);
                 printf("View Statistics selected\n");
                 break;
 
@@ -355,62 +360,36 @@ void setPower(ElectricFan *fan, int turn_on,
     // POWER OFF
     else {
 
-        // Check if fan is already OFF
-        if (fan->mode == MODE_OFF) {
-            printf("Fan is already OFF!\n");
-            return;
-        }
-
-        if (fan->mode == MODE_SAFETY_STOP) {
-            printf("Fan is stopped due to safety condition.\n");
-            return;
-        }
-
-        // Save usage session to history
-        if (fan->session_seconds > 0 &&
-            history != NULL &&
-            history_count != NULL &&
-            *history_count >= 0 &&
-            *history_count < MAX_HISTORY) {
-
-            int index = *history_count;
-            int mode_index = (int)fan->mode;
-
-            strncpy(history[index].mode_name,
-                    mode_names[mode_index],
-                    sizeof(history[index].mode_name) - 1);
-
-            history[index].mode_name[
-                sizeof(history[index].mode_name) - 1] = '\0';
-
-            history[index].speed = fan->speed;
-            history[index].natural_mode = fan->natural_mode;
-            history[index].duration = fan->session_seconds;
-
-            (*history_count)++;
-
-            printf("Usage session saved successfully!\n");
-        }
-        else if (fan->session_seconds > 0) {
-            printf("Warning: Usage history is full or unavailable.\n");
-        }
-
-        // Turn off fan
-        fan->mode = MODE_OFF;
-        fan->speed = 0;
-        fan->is_oscillating = 0;
-        fan->natural_mode = 0;
-
-        fan->remaining_time = 0;
-        fan->session_seconds = 0;
-        fan->high_speed_seconds = 0;
-
-        updatePowerConsumption(fan);
-
-        printf("\nFan is OFF!\n");
-        printf("Power consumption: %.1f W\n",
-               fan->power_watts);
+    // Check if fan is already OFF
+    if (fan->mode == MODE_OFF) {
+        printf("Fan is already OFF!\n");
+        return;
     }
+
+    if (fan->mode == MODE_SAFETY_STOP) {
+        printf("Fan is stopped due to safety condition.\n");
+        return;
+    }
+
+    // Save usage session to history
+    saveUsageHistory(history, history_count, fan, mode_names);
+
+    // Turn off fan
+    fan->mode = MODE_OFF;
+    fan->speed = 0;
+    fan->is_oscillating = 0;
+    fan->natural_mode = 0;
+
+    fan->remaining_time = 0;
+    fan->session_seconds = 0;
+    fan->high_speed_seconds = 0;
+
+    updatePowerConsumption(fan);
+
+    printf("\nFan is OFF!\n");
+    printf("Power consumption: %.1f W\n",
+           fan->power_watts);
+	}
 }
 
 
@@ -551,4 +530,170 @@ void setNaturalMode(ElectricFan *fan, int enable) {
     }
 
     updatePowerConsumption(fan);
+}
+// 1. Save Usage History
+void saveUsageHistory(UsageRecord history[], int *history_count,
+                      const ElectricFan *fan,
+                      const char mode_names[][20]) {
+
+    // Check whether pointers are valid
+    if (history == NULL || history_count == NULL || fan == NULL) {
+        printf("Error: Cannot save usage history.\n");
+        return;
+    }
+
+    // Only save sessions with actual usage duration
+    if (fan->session_seconds <= 0) {
+        return;
+    }
+
+    // Check whether history array is full
+    if (*history_count < 0 || *history_count >= MAX_HISTORY) {
+        printf("Warning: Usage history is full!\n");
+        return;
+    }
+
+    // Get the current history index
+    int index = *history_count;
+    int mode_index = (int)fan->mode;
+
+    // Save mode name
+    if (mode_names != NULL &&
+        mode_index >= MODE_OFF &&
+        mode_index <= MODE_SAFETY_STOP) {
+
+        strncpy(history[index].mode_name,
+                mode_names[mode_index],
+                sizeof(history[index].mode_name) - 1);
+    }
+    else {
+        strncpy(history[index].mode_name,
+                "Unknown",
+                sizeof(history[index].mode_name) - 1);
+    }
+
+    history[index].mode_name[
+        sizeof(history[index].mode_name) - 1] = '\0';
+
+    // Save fan settings and usage duration
+    history[index].speed = fan->speed;
+    history[index].natural_mode = fan->natural_mode;
+    history[index].duration = fan->session_seconds;
+
+    // Increase the number of recorded sessions
+    (*history_count)++;
+
+    printf("Usage session saved successfully!\n");
+}
+
+
+// 2. Display Usage History
+void displayUsageHistory(const UsageRecord history[],
+                         int history_count) {
+
+    int i;
+
+    printf("\n====================================\n");
+    printf("          USAGE HISTORY\n");
+    printf("====================================\n");
+
+    // Check whether history is available
+    if (history == NULL || history_count <= 0) {
+        printf("No usage history available.\n");
+        return;
+    }
+
+    // Prevent accessing outside the array
+    if (history_count > MAX_HISTORY) {
+        history_count = MAX_HISTORY;
+    }
+
+    // Display every recorded session
+    for (i = 0; i < history_count; i++) {
+
+        printf("\nSession #%d\n", i + 1);
+
+        printf("Mode         : %s\n",
+               history[i].mode_name);
+
+        printf("Speed        : %d\n",
+               history[i].speed);
+
+        printf("Natural Mode : %s\n",
+               history[i].natural_mode ? "ON" : "OFF");
+
+        printf("Duration     : %d seconds\n",
+               history[i].duration);
+    }
+
+    printf("\n====================================\n");
+}
+
+
+// 3. Display Usage Statistics
+void displayStatistics(const UsageRecord history[],
+                       int history_count,
+                       float power_watts) {
+
+    int i;
+    int total_uses = 0;
+    int total_duration = 0;
+
+    double energy_kwh;
+
+    printf("\n====================================\n");
+    printf("          USAGE STATISTICS\n");
+    printf("====================================\n");
+
+    // Check whether history is available
+    if (history == NULL || history_count <= 0) {
+
+        printf("No usage data available.\n");
+        printf("Total Usage        : 0 sessions\n");
+        printf("Total Duration     : 0 seconds\n");
+        printf("Energy Consumption : 0.00000000 kWh\n");
+
+        return;
+    }
+
+    // Prevent accessing outside the array
+    if (history_count > MAX_HISTORY) {
+        history_count = MAX_HISTORY;
+    }
+
+    // Calculate total usage and duration
+    for (i = 0; i < history_count; i++) {
+
+        if (history[i].duration > 0) {
+
+            total_uses++;
+
+            total_duration += history[i].duration;
+        }
+    }
+
+    // Calculate estimated energy consumption
+    // Energy (kWh) = Power (W) x Time (seconds) / 3,600,000
+
+    if (power_watts < 0) {
+        power_watts = 0.0f;
+    }
+
+    energy_kwh =
+        ((double)power_watts * total_duration) / 3600000.0;
+
+    // Display statistics
+    printf("Total Usage        : %d sessions\n",
+           total_uses);
+
+    printf("Total Duration     : %d seconds\n",
+           total_duration);
+
+    printf("Power Used         : %.1f W\n",
+           power_watts);
+
+    printf("Energy Consumption : %.8f kWh\n",
+           energy_kwh);
+
+    printf("====================================\n");
 }
