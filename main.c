@@ -96,9 +96,16 @@ void stopOperation(ElectricFan *fan, UsageRecord history[], int *history_count,
 
 void resetSafety(ElectricFan *fan);
 
-void displayUsageHistory(const UsageRecord history[], int history_count);
+void saveUsageHistory(UsageRecord history[],
+                      int *history_count,
+                      const ElectricFan *fan,
+                      const char mode_names[][20]);
 
-void displayStatistics(const UsageRecord history[], int history_count, float power_watts);
+void displayUsageHistory(const UsageRecord history[],
+                         int history_count);
+
+void displayStatistics(const UsageRecord history[],
+                       int history_count, float power_watts);
 
 
 int main(){
@@ -108,9 +115,6 @@ int main(){
 	int value;
 	
 	initFan(&fan, "Electric fan");
-	setPower(&fan, 1, history, &history_count, MODE_NAMES);
-	fan.session_seconds = 5;
-	setPower(&fan, 0, history, &history_count, MODE_NAMES);
 	
 	while (1){
 	
@@ -143,15 +147,11 @@ int main(){
 
         switch (choice) {
             case 1:
-            	// buat nanti tunggu dibuat dulu fungsinya
-            	
-            	//setPower(&fan, 1, history, &history_count, MODE_NAMES);
-                printf("Power ON selected\n");
+            	setPower(&fan, 1, history, &history_count, MODE_NAMES);
                 break;
 
             case 2:
-            	//setPower(&fan, 0, history, &history_count, MODE_NAMES);
-                printf("Power OFF selected\n");
+            	setPower(&fan, 0, history, &history_count, MODE_NAMES);
                 break;
 
             case 3:
@@ -159,7 +159,7 @@ int main(){
                 	printf("Enter speed (1-3): ");
     				if (fgets(input, sizeof(input), stdin) != NULL &&
         				sscanf(input, "%d", &value) == 1) {
-        			//	setSpeed(&fan, value);
+        				setSpeed(&fan, value);
        					printf("Speed selected: %d\n", value);
     				} else {
         				printf("Invalid input!\n");
@@ -171,7 +171,7 @@ int main(){
     			printf("Oscillation (0 = OFF, 1 = ON): ");
    				if (fgets(input, sizeof(input), stdin) != NULL &&
         			sscanf(input, "%d", &value) == 1) {
-        			printf("Oscillation selected: %d\n", value);
+        				setOscillation(&fan, value);
     			} else {
         			printf("Invalid input!\n");
     			}
@@ -182,36 +182,33 @@ int main(){
                 printf("Natural Mode (Enter 0 for OFF, 1 for ON): ");
    				if (fgets(input, sizeof(input), stdin) != NULL &&
         			sscanf(input, "%d", &value) == 1) {
-        			printf("Natural Mode selected: %d\n", value);
+        				setNaturalMode(&fan, value);
     			} else {
         			printf("Invalid input!\n");
     			}
                 break;
 
             case 6:
-                printf("Set Timer selected\n");
-                printf("Enter timer (1-7200 seconds): ");
+                printf("Enter timer (1-7200 seconds): \n");
     			if (fgets(input, sizeof(input), stdin) != NULL &&
         			sscanf(input, "%d", &value) == 1) {
-        			printf("Timer selected: %d seconds\n", value);
+        				setTimer(&fan, value);
     			} else {
         			printf("Invalid input!\n");
     			}
                 break;
 
             case 7:
-            	//stopOperation(&fan, history, &history_count, MODE_NAMES);
-                printf("Stop Operation selected\n");
+            	stopOperation(&fan, history, &history_count, MODE_NAMES);
                 break;
 
             case 8:
-            	//unOneSecond(&fan, history, &history_count, MODE_NAMES);
+            	runOneSecond(&fan, history, &history_count, MODE_NAMES);
                 printf("Run One Second selected\n");
                 break;
 
             case 9:
-            	//resetSafety(&fan);
-                printf("Reset Safety selected\n");
+            	resetSafety(&fan);
                 break;
 
             case 10:
@@ -696,4 +693,158 @@ void displayStatistics(const UsageRecord history[],
            energy_kwh);
 
     printf("====================================\n");
+	}
+// Set Timer
+	void setTimer(ElectricFan *fan, int seconds) {
+
+    if (fan->mode == MODE_OFF ||
+        fan->safety != SAFETY_OK) {
+        printf("Fan is not operating!\n");
+        return;
+    }
+
+    if (seconds < MIN_TIMER_SEC ||
+        seconds > MAX_TIMER_SEC) {
+
+        saveUsageHistory(history, &history_count, fan, MODE_NAMES);
+
+        fan->safety = SAFETY_TIMER_OUT_OF_RANGE;
+        fan->mode = MODE_SAFETY_STOP;
+        fan->speed = 0;
+        fan->power_watts = 0;
+        fan->remaining_time = 0;
+        fan->session_seconds = 0;
+        fan->high_speed_seconds = 0;
+        fan->is_oscillating = 0;
+        fan->natural_mode = 0;
+
+        printf("Safety Error: Timer out of range (1-7200s).\n");
+        return;
+    }
+
+    if (fan->remaining_time > 0) {
+        printf("Timer is already active!\n");
+        return;
+    }
+
+    fan->remaining_time = seconds;
+
+    printf("Timer set to %d seconds.\n", seconds);
+	}
+    void runOneSecond(ElectricFan *fan,
+                  UsageRecord history[], int *history_count,
+                  const char mode_names[][20]) {
+
+    if (fan->mode == MODE_OFF ||
+        fan->safety != SAFETY_OK) {
+        printf("Fan is not operating!\n");
+        return;
+    }
+
+    fan->session_seconds++;
+
+    // Check high speed duration
+    if (fan->speed == 3) {
+        fan->high_speed_seconds++;
+    } else {
+        fan->high_speed_seconds = 0;
+    }
+
+    // Check motor overheating
+    if (fan->high_speed_seconds >= OVERHEAT_LIMIT_SEC) {
+
+        saveUsageHistory(history, history_count, fan, mode_names);
+
+        fan->safety = SAFETY_MOTOR_OVERHEAT;
+        fan->mode = MODE_SAFETY_STOP;
+        fan->speed = 0;
+        fan->power_watts = 0;
+        fan->remaining_time = 0;
+        fan->session_seconds = 0;
+        fan->is_oscillating = 0;
+        fan->natural_mode = 0;
+
+        printf("SAFETY STOP: Motor overheated!\n");
+        return;
+    }	
+    
+    if (fan->natural_mode == 1 &&
+    fan->session_seconds % 3 == 0) {
+
+    fan->speed++;
+
+    if (fan->speed > 3) {
+        fan->speed = 1;
+    }
+
+    if (fan->speed != 3) {
+        fan->high_speed_seconds = 0;
+    }
+
+    updatePowerConsumption(fan);
+
+    printf("Natural Mode: Speed changed to %d\n",
+           fan->speed);
+		}
+
+    // Timer countdown
+    if (fan->remaining_time > 0) {
+
+        fan->remaining_time--;
+
+        printf("Remaining time: %d seconds\n",
+               fan->remaining_time);
+
+        if (fan->remaining_time == 0) {
+
+            setPower(fan, 0, history, history_count, mode_names);
+
+            printf("Fan is off and timer is completed.\n");
+            return;
+        }
+    }
+
+    printf("Fan has been running for %d seconds.\n",
+           fan->session_seconds);
+	}
+	// Reset Safety
+	void resetSafety(ElectricFan *fan) {
+
+    if (fan->safety == SAFETY_OK) {
+        printf("No safety issue detected.\n");
+        return;
+    }
+
+    fan->safety = SAFETY_OK;
+    fan->mode = MODE_OFF;
+    fan->speed = 0;
+    fan->power_watts = 0;
+    fan->remaining_time = 0;
+    fan->session_seconds = 0;
+    fan->high_speed_seconds = 0;
+    fan->is_oscillating = 0;
+    fan->natural_mode = 0;
+
+    printf("Fan is ready to use again.\n");
+}
+    // Stop Operation
+void stopOperation(ElectricFan *fan,
+                   UsageRecord history[], int *history_count,
+                   const char mode_names[][20]) {
+
+    if (fan->mode == MODE_OFF ||
+        fan->safety != SAFETY_OK) {
+        printf("Fan is not operating!\n");
+        return;
+    }
+
+    saveUsageHistory(history, history_count, fan, mode_names);
+
+    fan->mode = MODE_OFF;
+    fan->power_watts = 0;
+    fan->remaining_time = 0;
+    fan->session_seconds = 0;
+    fan->high_speed_seconds = 0;
+
+    printf("Fan stopped.\n");
 }
