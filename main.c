@@ -4,13 +4,14 @@
 //Hadid Al Rasyid (2606819713)
 //Alexandra Aurora Putri Hendry (2606777976)
 
+
+//Code Part 1 (Michael Arvel Kristian Susilo (2606897753))
 #include <stdio.h>
 #include <string.h>
-// Configuration and Safety Constants
 #define MAX_NAME_LEN 32
 #define MAX_HISTORY 100
 #define MIN_TIMER_SEC 1
-#define MAX_TIMER_SEC 7200       //Maximum allowed timer: 2 hours
+#define MAX_TIMER_SEC 7200       //Maximum allowed timer is 2 hours
 #define OVERHEAT_LIMIT_SEC 10
 
 // Enum for Main Appliance Modes
@@ -267,6 +268,7 @@ void displayStatus(const ElectricFan *fan,  const char mode_names[][20],
     printf("Safety       : %s\n", safety_names[fan->safety]);
 }
 
+//Code Part 2 (Althaf Shafa Hafizha (2606778013))
 // Function to update power consumption
 void updatePowerConsumption(ElectricFan *fan) {
 
@@ -528,6 +530,8 @@ void setNaturalMode(ElectricFan *fan, int enable) {
 
     updatePowerConsumption(fan);
 }
+
+//Code Part 3 Alexandra Aurora Putri Hendry (2606777976)
 // 1. Save Usage History
 void saveUsageHistory(UsageRecord history[], int *history_count,
                       const ElectricFan *fan,
@@ -694,6 +698,8 @@ void displayStatistics(const UsageRecord history[],
 
     printf("====================================\n");
 	}
+	
+//Code part 4 (Hadid Al Rasyid (2606819713))
 // Set Timer
 	void setTimer(ElectricFan *fan, int seconds) {
 
